@@ -302,12 +302,14 @@ inline local_ref<R> JClass::newObject(
     JConstructor<R(Args...)> constructor,
     Args... args) const {
   const auto env = Environment::current();
-  auto object = env->NewObject(
-      self(),
-      constructor.getId(),
-      detail::callToJni(
-          detail::Convert<typename std::decay<Args>::type>::toCall(args))...);
-  FACEBOOK_JNI_THROW_EXCEPTION_IF(!object);
+  auto object =
+      [&](jvalue* values) {
+        auto result = env->NewObjectA(self(), constructor.getId(), values);
+        FACEBOOK_JNI_THROW_EXCEPTION_IF(!result);
+        return result;
+      }(detail::JniArgs<Args...>(
+            detail::Convert<std::decay_t<Args>>::toCall(args)...)
+            .data());
   return adopt_local(static_cast<R>(object));
 }
 
