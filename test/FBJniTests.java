@@ -84,9 +84,19 @@ public class FBJniTests extends BaseFBJniTests {
     return 42;
   }
 
-  // Test case for nonvirtual function
-  public boolean nonVirtualMethod(boolean s) {
-    return s;
+  @DoNotStrip
+  public static class NonVirtualBase {
+    public boolean nonVirtualMethod(boolean s) {
+      return s;
+    }
+  }
+
+  @DoNotStrip
+  public static class NonVirtualDerived extends NonVirtualBase {
+    @Override
+    public boolean nonVirtualMethod(boolean s) {
+      return !s;
+    }
   }
 
   private static void verifyAllCallbacksCalled(Callbacks mock) {
@@ -629,10 +639,10 @@ public class FBJniTests extends BaseFBJniTests {
 
   @Test
   public void testNonVirtualMethod() {
-    assertThat(nativeTestNonVirtualMethod(true)).isTrue();
+    assertThat(nativeTestNonVirtualMethod(new NonVirtualDerived(), true)).isTrue();
   }
 
-  private native boolean nativeTestNonVirtualMethod(boolean s);
+  private native boolean nativeTestNonVirtualMethod(Object receiver, boolean s);
 
   @Test
   public void testArrayCreation() {
@@ -717,6 +727,38 @@ public class FBJniTests extends BaseFBJniTests {
 
   private native void testMethodResolutionWithCxxTypesNative(
       String callbackName, String str, long val);
+
+  @DoNotStrip
+  private String checkCallArguments(
+      String first,
+      boolean flag,
+      byte b,
+      char c,
+      short s,
+      int i,
+      long l,
+      float f,
+      double d,
+      Object receiver,
+      String last) {
+    assertThat(flag).isTrue();
+    assertThat(b).isEqualTo((byte) -101);
+    assertThat(c).isEqualTo('\uFEDC');
+    assertThat(s).isEqualTo((short) -31001);
+    assertThat(i).isEqualTo(-0x12345678);
+    assertThat(l).isEqualTo(0x123456789ABCDEFL);
+    assertThat(f).isEqualTo(-1.25f);
+    assertThat(d).isEqualTo(0x1.0000000000001p0);
+    assertThat(receiver).isSameAs(this);
+    return first + ":" + last;
+  }
+
+  @Test
+  public void testMixedCallArguments() {
+    assertThat(nativeTestMixedCallArguments()).isEqualTo("first:last");
+  }
+
+  private native String nativeTestMixedCallArguments();
 
   @Test(expected = CustomException.class)
   public void testHandleJavaCustomException() {
