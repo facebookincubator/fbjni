@@ -83,22 +83,28 @@ class JMethod;
 #undef DEFINE_PRIMITIVE_METHOD_CLASS
 
 // Defining JMethod specializations based on return value
-#define DEFINE_PRIMITIVE_METHOD_CLASS(TYPE)                       \
-  template <typename... Args>                                     \
-  class JMethod<TYPE(Args...)> : public JMethodBase {             \
-   public:                                                        \
-    static_assert(                                                \
-        std::is_void<TYPE>::value || IsJniPrimitive<TYPE>(),      \
-        "TYPE must be primitive or void");                        \
-                                                                  \
-    using JMethodBase::JMethodBase;                               \
-    JMethod() noexcept {}                                         \
-    JMethod(const JMethod& other) noexcept = default;             \
-    JMethod& operator=(const JMethod& other) noexcept = default;  \
-                                                                  \
-    TYPE operator()(alias_ref<jobject> self, Args... args) const; \
-                                                                  \
-    friend class JClass;                                          \
+#define DEFINE_PRIMITIVE_METHOD_CLASS(TYPE)                        \
+  template <typename... Args>                                      \
+  class JMethod<TYPE(Args...)> : public JMethodBase {              \
+   public:                                                         \
+    static_assert(                                                 \
+        std::is_void<TYPE>::value || IsJniPrimitive<TYPE>(),       \
+        "TYPE must be primitive or void");                         \
+                                                                   \
+    using JMethodBase::JMethodBase;                                \
+    JMethod() noexcept {}                                          \
+    JMethod(const JMethod& other) noexcept = default;              \
+    JMethod& operator=(const JMethod& other) noexcept = default;   \
+                                                                   \
+    TYPE operator()(alias_ref<jobject> self, Args... args) const { \
+      return call<true>(self, std::forward<Args>(args)...);        \
+    }                                                              \
+                                                                   \
+   protected:                                                      \
+    template <bool CheckExceptions>                                \
+    TYPE call(alias_ref<jobject> self, Args... args) const;        \
+                                                                   \
+    friend class JClass;                                           \
   };
 
 DEFINE_PRIMITIVE_METHOD_CLASS(void)
@@ -148,7 +154,13 @@ class JStaticMethod;
     JStaticMethod(const JStaticMethod& other) noexcept = default;            \
     JStaticMethod& operator=(const JStaticMethod& other) noexcept = default; \
                                                                              \
-    TYPE operator()(alias_ref<jclass> cls, Args... args) const;              \
+    TYPE operator()(alias_ref<jclass> cls, Args... args) const {             \
+      return call<true>(cls, std::forward<Args>(args)...);                   \
+    }                                                                        \
+                                                                             \
+   protected:                                                                \
+    template <bool CheckExceptions>                                          \
+    TYPE call(alias_ref<jclass> cls, Args... args) const;                    \
                                                                              \
     friend class JClass;                                                     \
   };
@@ -176,24 +188,31 @@ class JNonvirtualMethod;
 #undef DEFINE_PRIMITIVE_NON_VIRTUAL_METHOD_CLASS
 
 // Defining JNonvirtualMethod specializations based on return value
-#define DEFINE_PRIMITIVE_NON_VIRTUAL_METHOD_CLASS(TYPE)                   \
-  template <typename... Args>                                             \
-  class JNonvirtualMethod<TYPE(Args...)> : public JMethodBase {           \
-    static_assert(                                                        \
-        std::is_void<TYPE>::value || IsJniPrimitive<TYPE>(),              \
-        "T must be a JNI primitive or void");                             \
-                                                                          \
-   public:                                                                \
-    using JMethodBase::JMethodBase;                                       \
-    JNonvirtualMethod() noexcept {}                                       \
-    JNonvirtualMethod(const JNonvirtualMethod& other) noexcept = default; \
-                                                                          \
-    TYPE operator()(                                                      \
-        alias_ref<jobject> self,                                          \
-        alias_ref<jclass> cls,                                            \
-        Args... args) const;                                              \
-                                                                          \
-    friend class JClass;                                                  \
+#define DEFINE_PRIMITIVE_NON_VIRTUAL_METHOD_CLASS(TYPE)                     \
+  template <typename... Args>                                               \
+  class JNonvirtualMethod<TYPE(Args...)> : public JMethodBase {             \
+    static_assert(                                                          \
+        std::is_void<TYPE>::value || IsJniPrimitive<TYPE>(),                \
+        "T must be a JNI primitive or void");                               \
+                                                                            \
+   public:                                                                  \
+    using JMethodBase::JMethodBase;                                         \
+    JNonvirtualMethod() noexcept {}                                         \
+    JNonvirtualMethod(const JNonvirtualMethod& other) noexcept = default;   \
+                                                                            \
+    TYPE operator()(                                                        \
+        alias_ref<jobject> self,                                            \
+        alias_ref<jclass> cls,                                              \
+        Args... args) const {                                               \
+      return call<true>(self, cls, std::forward<Args>(args)...);            \
+    }                                                                       \
+                                                                            \
+   protected:                                                               \
+    template <bool CheckExceptions>                                         \
+    TYPE call(alias_ref<jobject> self, alias_ref<jclass> cls, Args... args) \
+        const;                                                              \
+                                                                            \
+    friend class JClass;                                                    \
   };
 
 DEFINE_PRIMITIVE_NON_VIRTUAL_METHOD_CLASS(void)
@@ -388,6 +407,9 @@ struct jmethod_traits<R(Args...)> {
                             Args...>()) /* detail::SimpleFixedString */
       kConstructorDescriptor = internal::JMethodDescriptor<void, Args...>();
 };
+
+template <typename R, typename... Args>
+struct jmethod_traits<R(Args...) noexcept> : jmethod_traits<R(Args...)> {};
 
 } // namespace jni
 } // namespace facebook

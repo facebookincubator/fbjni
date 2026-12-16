@@ -308,19 +308,115 @@ public class FBJniTests extends BaseFBJniTests {
 
   @Test
   public void callbacksUsingJMethod() {
-    nativeTestJMethodCallbacks(mCallbacksMock);
+    assertThat(nativeTestJMethodCallbacks(mCallbacksMock)).isTrue();
     verifyAllCallbacksCalled(mCallbacksMock);
   }
 
-  private native void nativeTestJMethodCallbacks(Callbacks callbacks);
+  private native boolean nativeTestJMethodCallbacks(Callbacks callbacks);
 
   @Test
   public void callbacksUsingJStaticMethod() {
-    nativeTestJStaticMethodCallbacks();
+    assertThat(nativeTestJStaticMethodCallbacks()).isTrue();
     verifyAllCallbacksCalled(mCallbacksMock);
   }
 
-  private native void nativeTestJStaticMethodCallbacks();
+  private native boolean nativeTestJStaticMethodCallbacks();
+
+  @Test
+  public void callbacksUsingNoexceptJMethod() {
+    assertThat(nativeTestNoexceptJMethodCallbacks(mCallbacksMock)).isTrue();
+    verifyAllCallbacksCalled(mCallbacksMock);
+  }
+
+  private native boolean nativeTestNoexceptJMethodCallbacks(Callbacks callbacks);
+
+  @Test
+  public void callbacksUsingNoexceptJStaticMethod() {
+    assertThat(nativeTestNoexceptJStaticMethodCallbacks()).isTrue();
+    verifyAllCallbacksCalled(mCallbacksMock);
+  }
+
+  private native boolean nativeTestNoexceptJStaticMethodCallbacks();
+
+  @DoNotStrip
+  public static class MethodExceptionTarget {
+    public void throwVoid() {
+      throwVoidStatic();
+    }
+
+    public static void throwVoidStatic() {
+      throw new IllegalStateException("method exception");
+    }
+
+    public int throwInt() {
+      return throwIntStatic();
+    }
+
+    public static int throwIntStatic() {
+      throw new IllegalStateException("method exception");
+    }
+
+    public String throwString() {
+      return throwStringStatic();
+    }
+
+    public static String throwStringStatic() {
+      throw new IllegalStateException("method exception");
+    }
+
+    public int takeInt(int value) {
+      return value;
+    }
+
+    public String identity(String value) {
+      return value;
+    }
+  }
+
+  @Test
+  public void checkedMethodsTranslateExceptions() {
+    assertThat(nativeTestCheckedMethodExceptions(new MethodExceptionTarget())).isTrue();
+  }
+
+  private native boolean nativeTestCheckedMethodExceptions(MethodExceptionTarget target);
+
+  @Test
+  public void noexceptMethodsLeaveExceptionsPending() {
+    assertThat(nativeTestNoexceptMethodExceptions(new MethodExceptionTarget())).isTrue();
+  }
+
+  private native boolean nativeTestNoexceptMethodExceptions(MethodExceptionTarget target);
+
+  @Test
+  public void noexceptMethodsConvertArgumentsAndOwnReturnedReferences() {
+    assertThat(nativeTestNoexceptMethodReturns(new MethodExceptionTarget())).isTrue();
+  }
+
+  private native boolean nativeTestNoexceptMethodReturns(MethodExceptionTarget target);
+
+  @Test(expected = NoSuchMethodError.class)
+  public void noexceptMethodLookupStillThrows() {
+    nativeTestNoexceptMethodLookup(0);
+  }
+
+  @Test(expected = NoSuchMethodError.class)
+  public void noexceptStaticMethodLookupStillThrows() {
+    nativeTestNoexceptMethodLookup(1);
+  }
+
+  @Test(expected = NoSuchMethodError.class)
+  public void noexceptNonvirtualMethodLookupStillThrows() {
+    nativeTestNoexceptMethodLookup(2);
+  }
+
+  private native void nativeTestNoexceptMethodLookup(int kind);
+
+  @Test(expected = RuntimeException.class)
+  public void noexceptMethodArgumentConversionStillThrows() {
+    nativeTestNoexceptMethodArgumentConversion(new MethodExceptionTarget());
+  }
+
+  private native void nativeTestNoexceptMethodArgumentConversion(MethodExceptionTarget target);
 
   @Test
   public void isAssignableFrom() {
@@ -653,6 +749,13 @@ public class FBJniTests extends BaseFBJniTests {
   }
 
   private native boolean nativeTestNonVirtualMethod(Object receiver, boolean s);
+
+  @Test
+  public void testNoexceptNonVirtualMethod() {
+    assertThat(nativeTestNoexceptNonVirtualMethod(new NonVirtualDerived(), true)).isTrue();
+  }
+
+  private native boolean nativeTestNoexceptNonVirtualMethod(Object receiver, boolean s);
 
   @Test
   public void testArrayCreation() {

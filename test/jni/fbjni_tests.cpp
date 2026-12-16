@@ -37,6 +37,22 @@
 // A lot of the functions here are just confirming that compilation works.
 #pragma GCC diagnostic ignored "-Wunused-function"
 
+struct ThrowingMethodArgument {};
+
+namespace facebook {
+namespace jni {
+namespace detail {
+template <>
+struct Convert<ThrowingMethodArgument> {
+  using jniType = jint;
+  static jint toCall(ThrowingMethodArgument) {
+    throw std::runtime_error("argument conversion failed");
+  }
+};
+} // namespace detail
+} // namespace jni
+} // namespace facebook
+
 using namespace facebook::jni;
 
 namespace {
@@ -44,6 +60,11 @@ namespace {
 struct Callbacks : public facebook::jni::JavaClass<Callbacks> {
   constexpr static auto kJavaDescriptor =
       "Lcom/facebook/jni/FBJniTests$Callbacks;";
+};
+
+struct MethodExceptionTarget : JavaClass<MethodExceptionTarget> {
+  static constexpr auto kJavaDescriptor =
+      "Lcom/facebook/jni/FBJniTests$MethodExceptionTarget;";
 };
 
 struct TestThing : public JavaClass<TestThing> {
@@ -108,6 +129,12 @@ jboolean TestTypeDescriptors(JNIEnv* env, jobject self) {
   FIXED_STRING_EXPECT_EQ(jtype_traits<jint>::kDescriptor, "I");
   FIXED_STRING_EXPECT_EQ(jtype_traits<jlong>::kDescriptor, "J");
   FIXED_STRING_EXPECT_EQ(jtype_traits<jshort>::kDescriptor, "S");
+  FIXED_STRING_EXPECT_EQ(
+      jmethod_traits<jint(jboolean) noexcept>::kDescriptor, "(Z)I");
+  FIXED_STRING_EXPECT_EQ(
+      jmethod_traits_from_cxx<local_ref<JString>(
+          const std::string&) noexcept>::kDescriptor,
+      "(Ljava/lang/String;)Ljava/lang/String;");
 
   FIXED_STRING_EXPECT_EQ(
       jtype_traits<jstring>::kDescriptor, "Ljava/lang/String;");
@@ -208,101 +235,159 @@ jboolean TestLazyVirtualMethodResolution_I(
   return static_cast<bool>(resolved_method);
 }
 
-void TestJMethodCallbacks(
-    JNIEnv* env,
-    jobject self,
-    Callbacks::javaobject callbacks) {
-  static const auto callbacks_class = Callbacks::javaClassStatic();
-
-  static const auto void_foo = callbacks_class->getMethod<void()>("voidFoo");
-  void_foo(callbacks);
-
-  static const auto boolean_foo =
-      callbacks_class->getMethod<jboolean()>("booleanFoo");
-  boolean_foo(callbacks);
-
-  static const auto byte_foo = callbacks_class->getMethod<jbyte()>("byteFoo");
-  byte_foo(callbacks);
-
-  static const auto char_foo = callbacks_class->getMethod<jchar()>("charFoo");
-  char_foo(callbacks);
-
-  static const auto short_foo =
-      callbacks_class->getMethod<jshort()>("shortFoo");
-  short_foo(callbacks);
-
-  static const auto int_foo = callbacks_class->getMethod<jint()>("intFoo");
-  int_foo(callbacks);
-
-  static const auto long_foo = callbacks_class->getMethod<jlong()>("longFoo");
-  long_foo(callbacks);
-
-  static const auto float_foo =
-      callbacks_class->getMethod<jfloat()>("floatFoo");
-  float_foo(callbacks);
-
-  static const auto double_foo =
-      callbacks_class->getMethod<jdouble()>("doubleFoo");
-  double_foo(callbacks);
-
-  static const auto object_foo =
-      callbacks_class->getMethod<jobject()>("objectFoo");
-  object_foo(callbacks);
-
-  static const auto string_foo =
-      callbacks_class->getMethod<jstring()>("stringFoo");
-  string_foo(callbacks);
+template <bool NoExcept>
+jboolean
+TestJMethodCallbacks(JNIEnv*, jobject, Callbacks::javaobject callbacks) {
+  static auto cls = Callbacks::javaClassStatic();
+  cls->getMethod<void() noexcept(NoExcept)>("voidFoo")(callbacks);
+  EXPECT(
+      cls->getMethod<jboolean() noexcept(NoExcept)>("booleanFoo")(callbacks) ==
+      JNI_FALSE);
+  EXPECT(cls->getMethod<jbyte() noexcept(NoExcept)>("byteFoo")(callbacks) == 0);
+  EXPECT(cls->getMethod<jchar() noexcept(NoExcept)>("charFoo")(callbacks) == 0);
+  EXPECT(
+      cls->getMethod<jshort() noexcept(NoExcept)>("shortFoo")(callbacks) == 0);
+  EXPECT(cls->getMethod<jint() noexcept(NoExcept)>("intFoo")(callbacks) == 0);
+  EXPECT(cls->getMethod<jlong() noexcept(NoExcept)>("longFoo")(callbacks) == 0);
+  EXPECT(
+      cls->getMethod<jfloat() noexcept(NoExcept)>("floatFoo")(callbacks) == 0);
+  EXPECT(
+      cls->getMethod<jdouble() noexcept(NoExcept)>("doubleFoo")(callbacks) ==
+      0);
+  EXPECT(
+      cls->getMethod<local_ref<jobject>() noexcept(NoExcept)>("objectFoo")(
+          callbacks) == nullptr);
+  EXPECT(
+      cls->getMethod<jstring() noexcept(NoExcept)>("stringFoo")(callbacks) ==
+      nullptr);
+  return JNI_TRUE;
 }
 
-// Try to test the static functions
-void TestJStaticMethodCallbacks(JNIEnv* env, jobject self) {
-  // static auto callbacks_class = findClassStatic(callbacks_class_name);
+template <bool NoExcept>
+jboolean TestJStaticMethodCallbacks(JNIEnv*, jobject) {
   auto cls = findClassLocal("com/facebook/jni/FBJniTests");
-  jclass jcls = env->FindClass("com/facebook/jni/FBJniTests");
+  cls->getStaticMethod<void() noexcept(NoExcept)>("voidFooStatic")(cls);
+  EXPECT(
+      cls->getStaticMethod<jboolean() noexcept(NoExcept)>("booleanFooStatic")(
+          cls) == JNI_FALSE);
+  EXPECT(
+      cls->getStaticMethod<jbyte() noexcept(NoExcept)>("byteFooStatic")(cls) ==
+      0);
+  EXPECT(
+      cls->getStaticMethod<jchar(jchar, jint) noexcept(NoExcept)>(
+          "charFooStatic")(cls, 'c', 5) == 0);
+  EXPECT(
+      cls->getStaticMethod<jshort(jshort, jshort) noexcept(NoExcept)>(
+          "shortFooStatic")(cls, 17, 42) == 0);
+  EXPECT(
+      cls->getStaticMethod<jint(jint) noexcept(NoExcept)>("intFooStatic")(
+          cls, 5) == 0);
+  EXPECT(
+      cls->getStaticMethod<jlong() noexcept(NoExcept)>("longFooStatic")(cls) ==
+      0);
+  EXPECT(
+      cls->getStaticMethod<jfloat() noexcept(NoExcept)>("floatFooStatic")(
+          cls) == 0);
+  EXPECT(
+      cls->getStaticMethod<jdouble() noexcept(NoExcept)>("doubleFooStatic")(
+          cls) == 0);
+  EXPECT(
+      cls->getStaticMethod<jobject() noexcept(NoExcept)>("objectFooStatic")(
+          cls) == nullptr);
+  EXPECT(
+      cls->getStaticMethod<local_ref<JString>() noexcept(NoExcept)>(
+          "stringFooStatic")(cls) == nullptr);
+  return JNI_TRUE;
+}
 
-  static const auto void_foo_static =
-      cls->getStaticMethod<void()>("voidFooStatic");
-  void_foo_static(jcls);
+template <bool NoExcept, typename Invoke>
+jboolean ExpectMethodException(JNIEnv* env, Invoke invoke) {
+  bool threw = false;
+  try {
+    invoke();
+  } catch (const JniException&) {
+    threw = true;
+  }
+  auto pending = env->ExceptionCheck();
+  if (pending) {
+    env->ExceptionClear();
+  }
+  EXPECT(threw == !NoExcept);
+  EXPECT(static_cast<bool>(pending) == NoExcept);
+  return JNI_TRUE;
+}
 
-  static const auto boolean_foo_static =
-      cls->getStaticMethod<jboolean()>("booleanFooStatic");
-  boolean_foo_static(jcls);
+template <bool NoExcept, typename Signature>
+jboolean CheckMethodExceptionCalls(
+    JNIEnv* env,
+    alias_ref<MethodExceptionTarget> target,
+    const char* name,
+    const char* staticName) {
+  auto cls = MethodExceptionTarget::javaClassStatic();
+  auto method = cls->getMethod<Signature>(name);
+  EXPECT(ExpectMethodException<NoExcept>(env, [&] { return method(target); }));
+  auto staticMethod = cls->getStaticMethod<Signature>(staticName);
+  EXPECT(
+      ExpectMethodException<NoExcept>(env, [&] { return staticMethod(cls); }));
+  auto nonvirtualMethod = cls->getNonvirtualMethod<Signature>(name);
+  EXPECT(ExpectMethodException<NoExcept>(env, [&] {
+    return nonvirtualMethod(target, cls);
+  }));
+  return JNI_TRUE;
+}
 
-  static const auto byte_foo_static =
-      cls->getStaticMethod<jbyte()>("byteFooStatic");
-  byte_foo_static(jcls);
+template <bool NoExcept>
+jboolean TestMethodExceptionChecks(
+    JNIEnv* env,
+    jobject,
+    MethodExceptionTarget::javaobject target) {
+  EXPECT((CheckMethodExceptionCalls<NoExcept, void() noexcept(NoExcept)>(
+      env, target, "throwVoid", "throwVoidStatic")));
+  EXPECT((CheckMethodExceptionCalls<NoExcept, jint() noexcept(NoExcept)>(
+      env, target, "throwInt", "throwIntStatic")));
+  EXPECT((CheckMethodExceptionCalls<NoExcept, jstring() noexcept(NoExcept)>(
+      env, target, "throwString", "throwStringStatic")));
+  return JNI_TRUE;
+}
 
-  static const auto char_foo_static =
-      cls->getStaticMethod<jchar(jchar, jint)>("charFooStatic");
-  char_foo_static(jcls, 'c', 5);
+void TestNoexceptMethodLookup(alias_ref<jobject>, jint kind) {
+  auto cls = MethodExceptionTarget::javaClassStatic();
+  switch (kind) {
+    case 0:
+      cls->getMethod<jint() noexcept>("missing");
+      break;
+    case 1:
+      cls->getStaticMethod<jint() noexcept>("missing");
+      break;
+    case 2:
+      cls->getNonvirtualMethod<jint() noexcept>("missing");
+      break;
+    default:
+      throw std::invalid_argument("Unknown method kind");
+  }
+}
 
-  static const auto short_foo_static =
-      cls->getStaticMethod<jshort(jshort, jshort)>("shortFooStatic");
-  short_foo_static(jcls, 17, 42);
+jboolean TestNoexceptMethodReturns(
+    alias_ref<jobject>,
+    alias_ref<MethodExceptionTarget> target) {
+  auto cls = MethodExceptionTarget::javaClassStatic();
+  auto intMethod = cls->getMethod<jint(jint) noexcept>("takeInt");
+  EXPECT(intMethod(target, 41) == 41);
+  auto stringMethod =
+      cls->getMethod<local_ref<JString>(const std::string&) noexcept>(
+          "identity");
+  auto result = stringMethod(target, "method result");
+  EXPECT(result->toStdString() == "method result");
+  return JNI_TRUE;
+}
 
-  static const auto int_foo_static =
-      cls->getStaticMethod<jint(jint)>("intFooStatic");
-  int_foo_static(jcls, 5);
-
-  static const auto long_foo_static =
-      cls->getStaticMethod<jlong()>("longFooStatic");
-  long_foo_static(jcls);
-
-  static const auto float_foo_static =
-      cls->getStaticMethod<jfloat()>("floatFooStatic");
-  float_foo_static(jcls);
-
-  static const auto double_foo_static =
-      cls->getStaticMethod<jdouble()>("doubleFooStatic");
-  double_foo_static(jcls);
-
-  static const auto object_foo_static =
-      cls->getStaticMethod<jobject()>("objectFooStatic");
-  object_foo_static(jcls);
-
-  static const auto string_foo_static =
-      cls->getStaticMethod<jstring()>("stringFooStatic");
-  string_foo_static(jcls);
+void TestNoexceptMethodArgumentConversion(
+    alias_ref<jobject>,
+    alias_ref<MethodExceptionTarget> target) {
+  auto method =
+      MethodExceptionTarget::javaClassStatic()
+          ->getMethod<jint(ThrowingMethodArgument) noexcept>("takeInt");
+  method(target, ThrowingMethodArgument{});
 }
 
 jboolean
@@ -782,6 +867,7 @@ jboolean TestStaticReferenceFieldAccess(
   return JNI_TRUE;
 }
 
+template <bool NoExcept>
 jboolean TestNonVirtualMethod(
     alias_ref<jobject>,
     alias_ref<jobject> receiver,
@@ -789,7 +875,8 @@ jboolean TestNonVirtualMethod(
   auto base = findClassLocal("com/facebook/jni/FBJniTests$NonVirtualBase");
   auto method = base->getMethod<jboolean(jboolean)>("nonVirtualMethod");
   auto nonvirtual =
-      base->getNonvirtualMethod<jboolean(jboolean)>("nonVirtualMethod");
+      base->getNonvirtualMethod<jboolean(jboolean) noexcept(NoExcept)>(
+          "nonVirtualMethod");
   return method(receiver, s) != s && nonvirtual(receiver, base, s) == s;
 }
 
@@ -1956,11 +2043,28 @@ void RegisterFbjniTests() {
               "nativeTestLazyVirtualMethodResolution_I",
               TestLazyVirtualMethodResolution_I),
           makeNativeMethod(
-              "nativeTestJMethodCallbacks",
-              "(Lcom/facebook/jni/FBJniTests$Callbacks;)V",
-              TestJMethodCallbacks),
+              "nativeTestJMethodCallbacks", TestJMethodCallbacks<false>),
           makeNativeMethod(
-              "nativeTestJStaticMethodCallbacks", TestJStaticMethodCallbacks),
+              "nativeTestJStaticMethodCallbacks",
+              TestJStaticMethodCallbacks<false>),
+          makeNativeMethod(
+              "nativeTestNoexceptJMethodCallbacks", TestJMethodCallbacks<true>),
+          makeNativeMethod(
+              "nativeTestNoexceptJStaticMethodCallbacks",
+              TestJStaticMethodCallbacks<true>),
+          makeNativeMethod(
+              "nativeTestCheckedMethodExceptions",
+              TestMethodExceptionChecks<false>),
+          makeNativeMethod(
+              "nativeTestNoexceptMethodExceptions",
+              TestMethodExceptionChecks<true>),
+          makeNativeMethod(
+              "nativeTestNoexceptMethodLookup", TestNoexceptMethodLookup),
+          makeNativeMethod(
+              "nativeTestNoexceptMethodReturns", TestNoexceptMethodReturns),
+          makeNativeMethod(
+              "nativeTestNoexceptMethodArgumentConversion",
+              TestNoexceptMethodArgumentConversion),
           makeNativeMethod("nativeTestIsAssignableFrom", TestIsAssignableFrom),
           makeNativeMethod("nativeTestIsInstanceOf", TestIsInstanceOf),
           makeNativeMethod("nativeTestIsSameObject", TestIsSameObject),
@@ -1998,7 +2102,10 @@ void RegisterFbjniTests() {
           makeNativeMethod(
               "nativeTestStaticReferenceFieldAccess",
               TestStaticReferenceFieldAccess),
-          makeNativeMethod("nativeTestNonVirtualMethod", TestNonVirtualMethod),
+          makeNativeMethod(
+              "nativeTestNonVirtualMethod", TestNonVirtualMethod<false>),
+          makeNativeMethod(
+              "nativeTestNoexceptNonVirtualMethod", TestNonVirtualMethod<true>),
           makeNativeMethod("nativeTestArrayCreation", TestArrayCreation),
           makeNativeMethod(
               "nativeTestMultidimensionalObjectArray",

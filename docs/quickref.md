@@ -2,6 +2,7 @@
 - [JavaClass definition and method registration](#javaclass-definition-and-method-registration)
 - [Wrapping constructors](#wrapping-constructors)
 - [Basic method usage (Java to C++ and C++ to Java)](#basic-method-usage-java-to-c-and-c-to-java)
+- [Skipping method exception checks](#skipping-method-exception-checks)
 - [Methods using Java primitives](#methods-using-java-primitives)
 - [Methods using Java Strings](#methods-using-java-strings)
 - [Working with arrays of primitives](#working-with-arrays-of-primitives)
@@ -114,6 +115,28 @@ struct JDataHolder : JavaClass<JDataHolder> {
   }
 ```
 
+
+## Skipping method exception checks
+
+Java method calls check for pending Java exceptions by default. A `noexcept`
+function signature opts out of the check after invocation:
+
+```cpp
+static auto method = JDataHolder::javaClassStatic()
+    ->getMethod<jint() noexcept>("getValue");
+auto value = method(holder);
+```
+
+This also works with `getStaticMethod` and `getNonvirtualMethod`, for primitive,
+void, and reference returns. The Java descriptor is unchanged. Lookup and C++
+argument conversion remain checked and may throw; the C++ invocation operator
+itself is not `noexcept`.
+
+Use this only when every Java implementation that can be invoked is known not
+to throw. `noexcept` does not enforce that promise on the Java side. A violated
+promise leaves a Java exception pending: do not continue with ordinary JNI
+operations until it has been handled. Interface and overridable methods cannot
+be assumed safe just because one implementation does not throw.
 
 ## Methods using Java primitives
 ```java

@@ -76,9 +76,9 @@ local_ref<JArrayClass<jobject>> makeArgsArray(Args... args) {
 } // namespace
 
 template <typename... Args>
-inline void JMethod<void(Args...)>::operator()(
-    alias_ref<jobject> self,
-    Args... args) const {
+template <bool CheckExceptions>
+inline void JMethod<void(Args...)>::call(alias_ref<jobject> self, Args... args)
+    const {
   const auto env = Environment::current();
   env->CallVoidMethodA(
       self.get(),
@@ -86,14 +86,17 @@ inline void JMethod<void(Args...)>::operator()(
       detail::JniArgs<Args...>(
           detail::Convert<std::decay_t<Args>>::toCall(args)...)
           .data());
-  FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  if constexpr (CheckExceptions) {
+    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  }
 }
 
 #pragma push_macro("DEFINE_PRIMITIVE_CALL")
 #undef DEFINE_PRIMITIVE_CALL
 #define DEFINE_PRIMITIVE_CALL(TYPE, METHOD)                       \
   template <typename... Args>                                     \
-  inline TYPE JMethod<TYPE(Args...)>::operator()(                 \
+  template <bool CheckExceptions>                                 \
+  inline TYPE JMethod<TYPE(Args...)>::call(                       \
       alias_ref<jobject> self, Args... args) const {              \
     const auto env = Environment::current();                      \
     auto result = env->Call##METHOD##MethodA(                     \
@@ -102,7 +105,9 @@ inline void JMethod<void(Args...)>::operator()(
         detail::JniArgs<Args...>(                                 \
             detail::Convert<std::decay_t<Args>>::toCall(args)...) \
             .data());                                             \
-    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);                    \
+    if constexpr (CheckExceptions) {                              \
+      FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);                  \
+    }                                                             \
     return result;                                                \
   }
 
@@ -133,15 +138,21 @@ class JMethod<R(Args...)> : public JMethodBase {
   JMethod& operator=(const JMethod& other) noexcept = default;
 
   /// Invoke a method and return a local reference wrapping the result
-  local_ref<JniRet> operator()(alias_ref<jobject> self, Args... args) const;
+  local_ref<JniRet> operator()(alias_ref<jobject> self, Args... args) const {
+    return call<true>(self, std::forward<Args>(args)...);
+  }
+
+ protected:
+  template <bool CheckExceptions>
+  local_ref<JniRet> call(alias_ref<jobject> self, Args... args) const;
 
   friend class JClass;
 };
 
 template <typename R, typename... Args>
-inline auto JMethod<R(Args...)>::operator()(
-    alias_ref<jobject> self,
-    Args... args) const -> local_ref<JniRet> {
+template <bool CheckExceptions>
+inline auto JMethod<R(Args...)>::call(alias_ref<jobject> self, Args... args)
+    const -> local_ref<JniRet> {
   const auto env = Environment::current();
   auto result = env->CallObjectMethodA(
       self.get(),
@@ -149,12 +160,15 @@ inline auto JMethod<R(Args...)>::operator()(
       detail::JniArgs<Args...>(
           detail::Convert<std::decay_t<Args>>::toCall(args)...)
           .data());
-  FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  if constexpr (CheckExceptions) {
+    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  }
   return adopt_local(static_cast<JniType<JniRet>>(result));
 }
 
 template <typename... Args>
-inline void JStaticMethod<void(Args...)>::operator()(
+template <bool CheckExceptions>
+inline void JStaticMethod<void(Args...)>::call(
     alias_ref<jclass> cls,
     Args... args) const {
   const auto env = Environment::current();
@@ -164,14 +178,17 @@ inline void JStaticMethod<void(Args...)>::operator()(
       detail::JniArgs<Args...>(
           detail::Convert<std::decay_t<Args>>::toCall(args)...)
           .data());
-  FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  if constexpr (CheckExceptions) {
+    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  }
 }
 
 #pragma push_macro("DEFINE_PRIMITIVE_STATIC_CALL")
 #undef DEFINE_PRIMITIVE_STATIC_CALL
 #define DEFINE_PRIMITIVE_STATIC_CALL(TYPE, METHOD)                \
   template <typename... Args>                                     \
-  inline TYPE JStaticMethod<TYPE(Args...)>::operator()(           \
+  template <bool CheckExceptions>                                 \
+  inline TYPE JStaticMethod<TYPE(Args...)>::call(                 \
       alias_ref<jclass> cls, Args... args) const {                \
     const auto env = Environment::current();                      \
     auto result = env->CallStatic##METHOD##MethodA(               \
@@ -180,7 +197,9 @@ inline void JStaticMethod<void(Args...)>::operator()(
         detail::JniArgs<Args...>(                                 \
             detail::Convert<std::decay_t<Args>>::toCall(args)...) \
             .data());                                             \
-    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);                    \
+    if constexpr (CheckExceptions) {                              \
+      FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);                  \
+    }                                                             \
     return result;                                                \
   }
 
@@ -210,6 +229,12 @@ class JStaticMethod<R(Args...)> : public JMethodBase {
 
   /// Invoke a method and return a local reference wrapping the result
   local_ref<JniRet> operator()(alias_ref<jclass> cls, Args... args) const {
+    return call<true>(cls, std::forward<Args>(args)...);
+  }
+
+ protected:
+  template <bool CheckExceptions>
+  local_ref<JniRet> call(alias_ref<jclass> cls, Args... args) const {
     const auto env = Environment::current();
     auto result = env->CallStaticObjectMethodA(
         cls.get(),
@@ -217,7 +242,9 @@ class JStaticMethod<R(Args...)> : public JMethodBase {
         detail::JniArgs<Args...>(
             detail::Convert<std::decay_t<Args>>::toCall(args)...)
             .data());
-    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+    if constexpr (CheckExceptions) {
+      FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+    }
     return adopt_local(static_cast<JniType<JniRet>>(result));
   }
 
@@ -225,7 +252,8 @@ class JStaticMethod<R(Args...)> : public JMethodBase {
 };
 
 template <typename... Args>
-inline void JNonvirtualMethod<void(Args...)>::operator()(
+template <bool CheckExceptions>
+inline void JNonvirtualMethod<void(Args...)>::call(
     alias_ref<jobject> self,
     alias_ref<jclass> cls,
     Args... args) const {
@@ -237,14 +265,17 @@ inline void JNonvirtualMethod<void(Args...)>::operator()(
       detail::JniArgs<Args...>(
           detail::Convert<std::decay_t<Args>>::toCall(args)...)
           .data());
-  FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  if constexpr (CheckExceptions) {
+    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+  }
 }
 
 #pragma push_macro("DEFINE_PRIMITIVE_NON_VIRTUAL_CALL")
 #undef DEFINE_PRIMITIVE_NON_VIRTUAL_CALL
 #define DEFINE_PRIMITIVE_NON_VIRTUAL_CALL(TYPE, METHOD)                     \
   template <typename... Args>                                               \
-  inline TYPE JNonvirtualMethod<TYPE(Args...)>::operator()(                 \
+  template <bool CheckExceptions>                                           \
+  inline TYPE JNonvirtualMethod<TYPE(Args...)>::call(                       \
       alias_ref<jobject> self, alias_ref<jclass> cls, Args... args) const { \
     const auto env = Environment::current();                                \
     auto result = env->CallNonvirtual##METHOD##MethodA(                     \
@@ -254,7 +285,9 @@ inline void JNonvirtualMethod<void(Args...)>::operator()(
         detail::JniArgs<Args...>(                                           \
             detail::Convert<std::decay_t<Args>>::toCall(args)...)           \
             .data());                                                       \
-    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);                              \
+    if constexpr (CheckExceptions) {                                        \
+      FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);                            \
+    }                                                                       \
     return result;                                                          \
   }
 
@@ -287,6 +320,13 @@ class JNonvirtualMethod<R(Args...)> : public JMethodBase {
       alias_ref<jobject> self,
       alias_ref<jclass> cls,
       Args... args) const {
+    return call<true>(self, cls, std::forward<Args>(args)...);
+  }
+
+ protected:
+  template <bool CheckExceptions>
+  local_ref<JniRet>
+  call(alias_ref<jobject> self, alias_ref<jclass> cls, Args... args) const {
     const auto env = Environment::current();
     auto result = env->CallNonvirtualObjectMethodA(
         self.get(),
@@ -295,8 +335,57 @@ class JNonvirtualMethod<R(Args...)> : public JMethodBase {
         detail::JniArgs<Args...>(
             detail::Convert<std::decay_t<Args>>::toCall(args)...)
             .data());
-    FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+    if constexpr (CheckExceptions) {
+      FACEBOOK_JNI_THROW_PENDING_EXCEPTION(env);
+    }
     return adopt_local(static_cast<JniType<JniRet>>(result));
+  }
+
+  friend class JClass;
+};
+
+// A noexcept signature promises that the Java invocation will not throw. Lookup
+// and C++ argument conversion can still fail, so these operators are not
+// noexcept.
+template <typename R, typename... Args>
+class JMethod<R(Args...) noexcept> : public JMethod<R(Args...)> {
+  using Base = JMethod<R(Args...)>;
+
+ public:
+  using Base::Base;
+
+  auto operator()(alias_ref<jobject> self, Args... args) const {
+    return this->template call<false>(self, std::forward<Args>(args)...);
+  }
+
+  friend class JClass;
+};
+
+template <typename R, typename... Args>
+class JStaticMethod<R(Args...) noexcept> : public JStaticMethod<R(Args...)> {
+  using Base = JStaticMethod<R(Args...)>;
+
+ public:
+  using Base::Base;
+
+  auto operator()(alias_ref<jclass> cls, Args... args) const {
+    return this->template call<false>(cls, std::forward<Args>(args)...);
+  }
+
+  friend class JClass;
+};
+
+template <typename R, typename... Args>
+class JNonvirtualMethod<R(Args...) noexcept>
+    : public JNonvirtualMethod<R(Args...)> {
+  using Base = JNonvirtualMethod<R(Args...)>;
+
+ public:
+  using Base::Base;
+
+  auto operator()(alias_ref<jobject> self, alias_ref<jclass> cls, Args... args)
+      const {
+    return this->template call<false>(self, cls, std::forward<Args>(args)...);
   }
 
   friend class JClass;

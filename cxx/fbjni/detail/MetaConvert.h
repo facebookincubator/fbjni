@@ -228,5 +228,9 @@ template <typename R, typename... Args>
 struct jmethod_traits_from_cxx<R(Args...)>
     : jmethod_traits<detail::jni_sig_from_cxx<R(Args...)>> {};
 
+template <typename R, typename... Args>
+struct jmethod_traits_from_cxx<R(Args...) noexcept>
+    : jmethod_traits_from_cxx<R(Args...)> {};
+
 } // namespace jni
 } // namespace facebook
